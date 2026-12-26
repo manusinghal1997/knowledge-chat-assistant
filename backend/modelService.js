@@ -26,28 +26,32 @@ function formatAnswer(raw, evidence) {
   return { answer: lines.join("\n"), sources: evidence.filter(source => used.has(source.label)) };
 }
 
-async function askModel(question, hits) {
+async function complete(options) {
+  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+  const result = await groq.chat.completions.create({ model: process.env.GROQ_MODEL, ...options });
+  return result.choices[0].message;
+}
+
+async function askModel(question, hits, request = complete) {
   if (!hits.length) return { answer: notFound, sources: [] };
   const evidence = hits.map((hit, i) => ({
     label: i + 1, chunkId: hit.id, fileName: hit.fileName, pageNumber: hit.pageNumber, excerpt: hit.text,
   }));
-  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-  const result = await groq.chat.completions.create({
-    model: process.env.GROQ_MODEL,
+  const message = await request({
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: instructions },
       { role: "user", content: JSON.stringify({
-        question, excerpts: evidence.map(({ label, excerpt }) => ({ label, excerpt })),
+        question, excerpts: evidence.map(({ label, fileName, pageNumber, excerpt }) => ({ label, fileName, pageNumber, excerpt })),
       }) },
     ],
   });
 
   try {
-    return formatAnswer(result.choices[0]?.message?.content, evidence);
+    return formatAnswer(message.content, evidence);
   } catch {
     throw new Error("Could not verify the answer’s citations.", { cause: "INVALID_CITATIONS" });
   }
 }
 
-module.exports = { askModel, formatAnswer };
+module.exports = { askModel, formatAnswer, complete };

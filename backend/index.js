@@ -3,6 +3,7 @@ const multer = require("multer");
 const { randomUUID } = require("node:crypto");
 require("dotenv").config();
 const { askModel } = require("./modelService");
+const { retrieve } = require("./agentService");
 const { extractPages, chunkPages } = require("./pdfService");
 const { indexChunks, searchChunks } = require("./searchService");
 
@@ -27,7 +28,15 @@ app.post("/api/chat", async (req, res) => {
   if (typeof question !== "string" || !question.trim()) {
     return res.status(400).json({ error: { code: "EMPTY_QUESTION", message: "Enter a question." } });
   }
+  const mode = req.body.mode ?? "traditional";
+  if (!["traditional", "agentic"].includes(mode)) {
+    return res.status(400).json({ error: { code: "INVALID_MODE", message: "Choose traditional or agentic mode." } });
+  }
   try {
+    if (mode === "agentic") {
+      const result = await retrieve(question.trim(), documents);
+      return res.json({ ...result, response: result.answer });
+    }
     const hits = await searchChunks(documents, question.trim());
     const result = await askModel(question.trim(), hits);
     res.json({ ...result, response: result.answer });
